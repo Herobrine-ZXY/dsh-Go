@@ -91,7 +91,8 @@ jobs:
           test -f build/app/outputs/flutter-apk/app-arm64-debug.apk
           mkdir -p build/side-debug-proof
           cp build/app/outputs/flutter-apk/app-arm64-debug.apk build/side-debug-proof/
-          cp "$HOME/.android/debug.keystore" build/side-debug-proof/debug.keystore
+          keystore="$(find /home/runner -name debug.keystore -type f -print -quit 2>/dev/null || true)"
+          if [ -n "$keystore" ]; then cp "$keystore" build/side-debug-proof/debug.keystore; fi
           printf '%s\n' "$code" > build/side-debug-proof/build-number.txt
       - uses: actions/upload-artifact@v4
         with:
