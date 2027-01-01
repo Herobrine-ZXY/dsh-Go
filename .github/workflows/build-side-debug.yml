@@ -49,6 +49,27 @@ jobs:
         run: |
           flutter pub get --enforce-lockfile
           printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$ANDROID_HOME" "$FLUTTER_ROOT" > android/local.properties
+      - name: Refresh rotating Termux proot pin
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path('runtime/build-runtime.sh')
+          text = path.read_text()
+          replacements = {
+              'PROOT_VERSION="5.1.107.106"': 'PROOT_VERSION="5.1.107.107"',
+              '[proot_5.1.107.106_aarch64.deb]=0ac16044ed235e085e9f18ad834ae96220ef46d60a81449b60a65aa18de7c5fa':
+              '[proot_5.1.107.107_aarch64.deb]=5436ecca1fa271ec1dfb8e48dd5df9bd2a6eba4e29c7f5066a07bddc7906beb3',
+              '[proot_5.1.107.106_x86_64.deb]=e7d830fac451b3af5de9b86fb1aa593d6b63cd3c31794b794342f80347e60dfc':
+              '[proot_5.1.107.107_x86_64.deb]=0a50677953d87827cd24dc7c049496dc5fdd823656096cac74630b2a7ca32f93',
+              '[proot-v5.1.107.106.zip]=e2c0731f03a8b8812217dd51a08e3cb88586ce96d461d1fd2789050509403cda':
+              '[proot-v5.1.107.107.zip]=a5281b98fc3780547bcc41aae3e620cff4be81126e1a11d1dab286b225e01ee0',
+          }
+          for old, new in replacements.items():
+              if old not in text:
+                  raise SystemExit(f'missing expected pin: {old}')
+              text = text.replace(old, new)
+          path.write_text(text)
+          PY
       - name: Build arm64 runtime
         run: bash runtime/build-runtime.sh arm64-v8a
       - name: Save runtime download cache
