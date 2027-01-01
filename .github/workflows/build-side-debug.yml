@@ -1,0 +1,83 @@
+name: Build DSH Go side debug APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: 3.47.7
+  NODE_VERSION: 24.22.3
+  GRADLE_VERSION: 9.3.1
+  TZ: Asia/Shanghai
+
+jobs:
+  build-side-debug:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      DSH_SIDE_BUILD: "1"
+      DSH_MAVEN_MIRRORS: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.22.3
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.7
+          channel: stable
+          cache: true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.3.1
+      - name: Restore runtime download cache
+        uses: actions/cache/restore@v4
+        with:
+          path: runtime/.cache
+          key: runtime-downloads-v1-${{ hashFiles('runtime/build-runtime.sh', 'runtime/locks/**') }}
+          restore-keys: runtime-downloads-v1-
+      - name: Flutter dependencies and Android SDK paths
+        working-directory: app
+        run: |
+          flutter pub get --enforce-lockfile
+          printf 'sdk.dir=%s\nflutter.sdk=%s\n' "$ANDROID_HOME" "$FLUTTER_ROOT" > android/local.properties
+      - name: Build arm64 runtime
+        run: bash runtime/build-runtime.sh arm64-v8a
+      - name: Save runtime download cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: runtime/.cache
+          key: runtime-downloads-v1-${{ hashFiles('runtime/build-runtime.sh', 'runtime/locks/**') }}-${{ github.run_id }}
+      - name: Build independent debuggable APK
+        working-directory: app
+        env:
+          DSH_SIDE_BUILD: "1"
+        run: |
+          set -euo pipefail
+          code=$(python3 ../tooling/build_number.py)
+          flutter build apk --debug --flavor arm64 --target-platform android-arm64 \
+            --build-name 2.3.3-side.1 --build-number "$code" \
+            --dart-define=DSH_APP_VERSION=2.3.3-side.1+$code
+          test -f build/app/outputs/flutter-apk/app-arm64-debug.apk
+          mkdir -p build/side-debug-proof
+          cp build/app/outputs/flutter-apk/app-arm64-debug.apk build/side-debug-proof/
+          cp "$HOME/.android/debug.keystore" build/side-debug-proof/debug.keystore
+          printf '%s\n' "$code" > build/side-debug-proof/build-number.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dsh-go-side-debug-arm64
+          path: |
+            app/build/side-debug-proof/app-arm64-debug.apk
+            app/build/side-debug-proof/debug.keystore
+            app/build/side-debug-proof/build-number.txt
+          retention-days: 7
+          if-no-files-found: error
